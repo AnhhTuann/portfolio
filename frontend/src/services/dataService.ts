@@ -1,6 +1,6 @@
-// Production: Nginx proxy /api/* → backend (relative path, không hardcode domain)
+// Production: Vercel or Nginx proxies same-origin /api requests.
 // Development: VITE_API_URL=http://localhost:5000 trong .env.local
-const API_BASE = import.meta.env.VITE_API_URL || '';
+const API_BASE = import.meta.env.DEV ? (import.meta.env.VITE_API_URL?.replace(/\/+$/, '') || '') : '';
 const API_URL = `${API_BASE}/api/data`;
 
 const getAuthHeaders = () => {

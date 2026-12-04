@@ -91,7 +91,7 @@ docker compose logs -f backend
 
 ```bash
 # Exec vào container backend
-docker compose exec backend node setup-admin.js
+docker compose exec backend node setup-admin.js "<username>" "<mật-khẩu-mạnh>"
 ```
 
 ### 7. Setup Nginx

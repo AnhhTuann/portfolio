@@ -67,7 +67,7 @@ portfolio/
 
 ## 🚀 Hướng Dẫn Khởi Chạy
 
-**Yêu cầu:** Node.js ≥ 18 và PostgreSQL database.
+**Yêu cầu:** Node.js ≥ 20.19 và PostgreSQL database.
 
 ### 1. Khởi chạy Backend
 ```bash
@@ -99,6 +99,8 @@ postgres://postgres:postgres@localhost:5432/portfolio
 ```
 
 ---
+
+Triển khai miễn phí hiện tại xem [DEPLOY_NO_VPS.md](DEPLOY_NO_VPS.md).
 
 ## 📄 License
 

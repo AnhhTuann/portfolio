@@ -25,11 +25,10 @@ export default function Login() {
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanUser = username.trim();
-    const cleanPass = password.trim();
-    if (!cleanUser || !cleanPass) return;
+    if (!cleanUser || !password) return;
     setLoading(true);
     setError('');
-    const result = await signInWithEmail(cleanUser, cleanPass);
+    const result = await signInWithEmail(cleanUser, password);
     if (result.success) {
       navigate('/admin');
     } else {

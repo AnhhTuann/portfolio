@@ -4,6 +4,39 @@ import { authMiddleware } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
+const badRequest = (res) =>
+  res.status(400).json({ success: false, message: 'Invalid data.' });
+
+const text = (value) => typeof value === 'string';
+const nonEmpty = (value) => text(value) && value.trim().length > 0;
+const strings = (value) => Array.isArray(value) && value.every(text);
+const webLink = (value) => text(value) && (value === '' || /^https?:\/\/[^\s]+$/i.test(value));
+const image = (value) => webLink(value) || (text(value) && (
+  /^\/(?!\/)[^\s]*$/.test(value) ||
+  /^data:image\/(?:jpeg|png|webp|gif|avif);base64,[A-Za-z0-9+/]+=*$/i.test(value)
+));
+
+const validate = (checks, required = []) => (req, res, next) => {
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      required.some(key => !Object.hasOwn(body, key)) ||
+      Object.entries(checks).some(([key, check]) => Object.hasOwn(body, key) && !check(body[key]))) {
+    return badRequest(res);
+  }
+  next();
+};
+
+const projectFields = {
+  name: nonEmpty, painPoint: text, techStack: strings,
+  imageUrl: image, liveLink: webLink, sourceCode: webLink
+};
+const artworkFields = { title: nonEmpty, imageUrl: value => value !== '' && image(value), description: text };
+
+router.param('id', (_req, res, next, id) => {
+  if (!/^\d{1,10}$/.test(id) || Number(id) > 2147483647) return badRequest(res);
+  next();
+});
+
 // Snake_case -> camelCase row mapper
 const mapRow = (row) => {
   if (!row) return row;
@@ -18,26 +51,26 @@ const mapRow = (row) => {
 const mapRows = (rows) => rows.map(mapRow);
 
 // ---------------- PROJECTS ----------------
-router.get('/projects', async (req, res) => {
+router.get('/projects', async (req, res, next) => {
   try {
     const { rows } = await pool.query('SELECT * FROM projects ORDER BY created_at DESC');
     res.json(mapRows(rows));
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.get('/projects/:id', async (req, res) => {
+router.get('/projects/:id', async (req, res, next) => {
   try {
     const { rows } = await pool.query('SELECT * FROM projects WHERE id = $1', [req.params.id]);
     if (!rows.length) return res.status(404).json({ success: false, message: 'Project not found' });
     res.json(mapRow(rows[0]));
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.post('/projects', authMiddleware, async (req, res) => {
+router.post('/projects', authMiddleware, validate(projectFields, ['name']), async (req, res, next) => {
   try {
     const { name, painPoint, techStack = [], imageUrl = '', liveLink = '', sourceCode = '' } = req.body;
     const { rows } = await pool.query(
@@ -47,11 +80,11 @@ router.post('/projects', authMiddleware, async (req, res) => {
     );
     res.json({ success: true, id: rows[0].id });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.put('/projects/:id', authMiddleware, async (req, res) => {
+router.put('/projects/:id', authMiddleware, validate(projectFields), async (req, res, next) => {
   try {
     const { name, painPoint, techStack, imageUrl, liveLink, sourceCode } = req.body;
     await pool.query(
@@ -67,40 +100,40 @@ router.put('/projects/:id', authMiddleware, async (req, res) => {
     );
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.delete('/projects/:id', authMiddleware, async (req, res) => {
+router.delete('/projects/:id', authMiddleware, async (req, res, next) => {
   try {
     await pool.query('DELETE FROM projects WHERE id = $1', [req.params.id]);
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
 // ---------------- ARTWORKS ----------------
-router.get('/artworks', async (req, res) => {
+router.get('/artworks', async (req, res, next) => {
   try {
     const { rows } = await pool.query('SELECT * FROM artworks ORDER BY created_at DESC');
     res.json(mapRows(rows));
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.get('/artworks/:id', async (req, res) => {
+router.get('/artworks/:id', async (req, res, next) => {
   try {
     const { rows } = await pool.query('SELECT * FROM artworks WHERE id = $1', [req.params.id]);
     if (!rows.length) return res.status(404).json({ success: false, message: 'Artwork not found' });
     res.json(mapRow(rows[0]));
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.post('/artworks', authMiddleware, async (req, res) => {
+router.post('/artworks', authMiddleware, validate(artworkFields, ['title', 'imageUrl']), async (req, res, next) => {
   try {
     const { title, imageUrl, description = '' } = req.body;
     const { rows } = await pool.query(
@@ -109,11 +142,11 @@ router.post('/artworks', authMiddleware, async (req, res) => {
     );
     res.json({ success: true, id: rows[0].id });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.put('/artworks/:id', authMiddleware, async (req, res) => {
+router.put('/artworks/:id', authMiddleware, validate(artworkFields), async (req, res, next) => {
   try {
     const { title, imageUrl, description } = req.body;
     await pool.query(
@@ -126,30 +159,34 @@ router.put('/artworks/:id', authMiddleware, async (req, res) => {
     );
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.delete('/artworks/:id', authMiddleware, async (req, res) => {
+router.delete('/artworks/:id', authMiddleware, async (req, res, next) => {
   try {
     await pool.query('DELETE FROM artworks WHERE id = $1', [req.params.id]);
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
 // ---------------- MESSAGES ----------------
-router.get('/messages', authMiddleware, async (req, res) => {
+router.get('/messages', authMiddleware, async (req, res, next) => {
   try {
     const { rows } = await pool.query('SELECT * FROM messages ORDER BY created_at DESC');
     res.json(mapRows(rows));
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.post('/messages', async (req, res) => {
+router.post('/messages', validate({
+  name: value => nonEmpty(value) && value.length <= 200,
+  email: value => text(value) && value.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(value),
+  message: value => nonEmpty(value) && value.length <= 10000
+}, ['name', 'email', 'message']), async (req, res, next) => {
   try {
     const { name, email, message } = req.body;
     const { rows } = await pool.query(
@@ -158,39 +195,39 @@ router.post('/messages', async (req, res) => {
     );
     res.json({ success: true, id: rows[0].id });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.put('/messages/:id', authMiddleware, async (req, res) => {
+router.put('/messages/:id', authMiddleware, validate({ read: value => typeof value === 'boolean' }, ['read']), async (req, res, next) => {
   try {
     await pool.query('UPDATE messages SET read = $2 WHERE id = $1', [req.params.id, req.body.read]);
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.delete('/messages/:id', authMiddleware, async (req, res) => {
+router.delete('/messages/:id', authMiddleware, async (req, res, next) => {
   try {
     await pool.query('DELETE FROM messages WHERE id = $1', [req.params.id]);
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
 // ---------------- PROFILE ----------------
-router.get('/profile', async (req, res) => {
+router.get('/profile', async (req, res, next) => {
   try {
     const { rows } = await pool.query('SELECT * FROM profile WHERE id = 1');
     res.json(mapRow(rows[0] || { name: '', avatarUrl: '', description: '', role: [] }));
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 
-router.put('/profile', authMiddleware, async (req, res) => {
+router.put('/profile', authMiddleware, validate({ name: text, avatarUrl: image, description: text, role: strings }), async (req, res, next) => {
   try {
     const { name, avatarUrl, description, role = [] } = req.body;
     await pool.query(
@@ -205,7 +242,7 @@ router.put('/profile', authMiddleware, async (req, res) => {
     );
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    next(err);
   }
 });
 

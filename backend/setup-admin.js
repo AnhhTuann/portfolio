@@ -1,37 +1,38 @@
 import bcrypt from 'bcryptjs';
-import dotenv from 'dotenv';
 import { pool, initDb } from './db.js';
 
-dotenv.config();
+const username = process.argv[2]?.trim();
+const password = process.argv[3];
 
-const createAdmin = async () => {
-  if (!process.env.DATABASE_URL) {
-    console.error('❌ Vui lòng thiết lập DATABASE_URL trong file .env trước!');
-    process.exit(1);
-  }
-
-  const username = process.argv[2] || 'admin';
-  const password = process.argv[3] || '123456';
-
+if (!process.env.DATABASE_URL || !username || username.length > 100 ||
+    !password || password.length < 16 || Buffer.byteLength(password) > 72) {
+  console.error('Set DATABASE_URL and provide an admin username and password (16 characters minimum, 72 bytes maximum).');
+  process.exitCode = 1;
+} else {
   try {
     await initDb();
-
-    const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM users');
-    if (rows[0].count > 0) {
-      console.log('⚠️ Admin đã tồn tại. Không thể tạo thêm.');
-      process.exit(0);
+    const hash = await bcrypt.hash(password, 10);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE');
+      const result = await client.query(
+        `INSERT INTO users (username, password_hash)
+         SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM users)`,
+        [username, hash]
+      );
+      await client.query('COMMIT');
+      console.log(result.rowCount ? 'Admin account provisioned.' : 'Admin account already exists.');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-    await pool.query('INSERT INTO users (username, password_hash) VALUES ($1, $2)', [username, hashedPassword]);
-
-    console.log(`🎉 Đã khởi tạo Admin thành công!\n- Username: ${username}\n- Password: ${password}`);
   } catch (error) {
-    console.error('❌ Lỗi:', error.message);
+    console.error('Admin provisioning failed:', error.code || error.name);
+    process.exitCode = 1;
   } finally {
     await pool.end();
-    process.exit(0);
   }
-};
-
-createAdmin();
+}

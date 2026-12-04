@@ -6,45 +6,30 @@ import { pool } from '../db.js';
 const router = express.Router();
 
 // Route Đăng nhập
-router.post('/login', async (req, res) => {
+router.post('/login', async (req, res, next) => {
   try {
     const { username, password } = req.body || {};
-    const cleanUsername = (username || '').trim();
-    const cleanPassword = (password || '').trim();
+    const cleanUsername = typeof username === 'string' ? username.trim() : '';
+    const cleanPassword = typeof password === 'string' ? password : '';
 
-    if (!cleanUsername || !cleanPassword) {
+    if (!cleanUsername || cleanUsername.length > 100 || !cleanPassword || cleanPassword.length > 1024) {
       return res.status(400).json({ success: false, message: 'Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.' });
     }
 
-    const { rows } = await pool.query('SELECT * FROM users WHERE LOWER(TRIM(username)) = LOWER($1)', [cleanUsername]);
+    const { rows } = await pool.query('SELECT id, password_hash FROM users WHERE LOWER(TRIM(username)) = LOWER($1)', [cleanUsername]);
     const user = rows[0];
     if (!user) return res.status(400).json({ success: false, message: 'Sai tên đăng nhập hoặc mật khẩu.' });
 
     const validPass = await bcrypt.compare(cleanPassword, user.password_hash);
     if (!validPass) return res.status(400).json({ success: false, message: 'Sai tên đăng nhập hoặc mật khẩu.' });
 
-    const token = jwt.sign({ id: user.id }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign({ id: user.id }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '7d' });
     res.json({ success: true, token });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    next(error);
   }
 });
 
-// Route tạo Admin (Dùng nội bộ khi setup)
-router.post('/setup', async (req, res) => {
-  try {
-    const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM users');
-    if (rows[0].count > 0) return res.status(400).json({ success: false, message: 'Admin đã tồn tại.' });
-
-    const { username, password } = req.body;
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    await pool.query('INSERT INTO users (username, password_hash) VALUES ($1, $2)', [username, hashedPassword]);
-
-    res.json({ success: true, message: 'Admin created.' });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
+// Admin accounts are provisioned offline with setup-admin.js, never through a public API.
 
 export default router;

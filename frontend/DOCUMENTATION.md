@@ -45,7 +45,7 @@ JWT_SECRET=change_me
 PORT=5000
 ```
 
-> Hoạt động trực tiếp với PostgreSQL. Với hosted DB yêu cầu SSL, `db.js` tự bật `ssl: { rejectUnauthorized: false }`.
+> Dùng cấu hình TLS từ `DATABASE_URL`. Với Neon, giữ xác thực chứng chỉ và hostname bằng `sslmode=verify-full`.
 
 ---
 
@@ -59,7 +59,7 @@ PORT=5000
 
 ## 🖼️ Ảnh Base64 trong PostgreSQL
 
-Ảnh project/artwork/avatar được resize + nén phía client (Canvas) thành Base64 JPEG rồi lưu vào cột `TEXT`. Payload JSON giới hạn **50MB** ở Express.
+Ảnh project/artwork/avatar được resize + nén phía client (Canvas) thành Base64 JPEG rồi lưu vào cột `TEXT`. Payload JSON giới hạn **3 MB** trên Vercel và **50 MB** trên backend Express chạy độc lập.
 
 ---
 
@@ -81,7 +81,7 @@ PORT=5000
 ```bash
 # Backend
 cd backend && npm install && cp .env.example .env
-node setup-admin.js admin 123456
+node setup-admin.js "<username>" "<mật-khẩu-mạnh>"
 node server.js          # :5000
 
 # Frontend
@@ -93,6 +93,6 @@ npm run dev             # :3000
 
 ## 📌 Ghi Chú
 
-1. `VITE_API_URL` trong `frontend/.env` trỏ tới backend (mặc định `http://localhost:5000`).
+1. Khi chạy Vite dev, đặt `VITE_API_URL=http://localhost:5000` trong `frontend/.env` và thêm origin frontend vào `CORS_ALLOWED_ORIGINS` của backend. Production dùng proxy cùng origin.
 2. About & Skills lưu `localStorage` (chỉnh từ Admin, không cần DB).
 3. Tailwind v4 cấu hình qua `@theme {}` trong `index.css`, không cần `tailwind.config.js`.

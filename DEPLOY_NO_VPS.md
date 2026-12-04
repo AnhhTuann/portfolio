@@ -1,42 +1,9 @@
-# Deploy Portfolio không dùng VPS (Vercel + Render + PostgreSQL)
+# Triển khai Portfolio trên Vercel và Neon
 
-> Tài liệu chuẩn bị triển khai; **không có tài khoản hosting hoặc database nào được tạo tự động bằng commit này**.
-
-## 1. Backend API (Render)
-
-- Tạo **Web Service** từ repo `AnhhTuann/portfolio`, root directory: `backend`.
-- Runtime: Node.js; build: `npm ci`; start: `npm start`.
-- Required environment variables (set privately in Render dashboard): `DATABASE_URL` (PostgreSQL managed, e.g. Neon, with SSL); `JWT_SECRET` (random, strong). Render supplies `PORT`.
-- Health check: `/api/health`.
-- Ensure database contents have been restored from a valid backup before directing users to this service. On launch `backend/server.js` calls `initDb()`.
-- Verify `https://YOUR-BACKEND.onrender.com/api/health` returns JSON; do not use temporary local database URLs.
-
-## 2. Frontend (Vercel)
-
-- Import the same repository, set **Root Directory** to `frontend`.
-- Framework: Vite; build: `npm run build`; output: `dist`; install: `npm ci`.
-- Add **Production** environment variable: `VITE_API_URL=https://YOUR-BACKEND.onrender.com` (no trailing slash). Frontend API clients append `/api/auth` and `/api/data`.
-- `frontend/vercel.json` handles React Router SPA deep links (e.g. /admin) after deployment.
-- Verify login, admin dashboard, image upload and contact form with real backend before switching production DNS.
-
-## 3. Custom domain
-
-- In **Vercel → Project → Domains**, add `anhhtuann.eu.org` only after ownership/delegation is confirmed.
-- Set DNS A/ALIAS exactly as instructed by Vercel in the authoritative DNS provider (e.g. deSEC); do not guess IP or point to Oracle VPS.
-- Keep Render API on its provider hostname unless a dedicated API subdomain is needed; configure it separately if desired.
-- Never change nameservers or overwrite an existing working A/CNAME record without checking the current service.
-
-## 4. Deployment checks
-
-1. Backend health returns `{ "status": "ok" }`.
-2. Frontend root and nested routes refresh successfully (no 404).
-3. Auth and protected data reads/writes use the configured backend.
-4. Database and content are present and backed up.
-5. Custom domain resolves to correct project with HTTPS.
-
-## Important restrictions
-
-- Render's Free web services may spin down after inactivity; do not promise always-on performance.
-- Render's filesystem is ephemeral. This project stores images in PostgreSQL Base64; review Neon storage and network usage.
-- Never commit `.env`, passwords, JWT secret, or DB credentials.
-- Deploying via Vercel and Render still requires authenticated accounts and one-time secret setup; this GitHub change alone **does not deploy** the site.
+- Vercel `portfolio` phục vụ bản build tĩnh Vite từ `frontend`, với `npm ci`, `npm run build` và thư mục đầu ra `dist`. `frontend/vercel.json` chuyển `/api/*` đến `portfolio-api-free.vercel.app` và hỗ trợ mở trực tiếp các trang React Router.
+- Vercel `portfolio-api-free` chạy Express từ `backend` bằng preset Node. Cấu hình riêng `DATABASE_URL` (Neon, TLS xác thực chứng chỉ) và `JWT_SECRET` (chuỗi ngẫu nhiên mạnh, ổn định giữa các bản phát hành). Giữ giá trị hiện có khi chuyển phiên bản để duy trì dữ liệu và phiên đăng nhập.
+- Tên miền đang dùng là `anhhtuann.duckdns.org`. Sau khi Git tự kích hoạt build, kiểm tra SHA của bản production, HTTPS, tải trực tiếp `/admin`, và `GET /api/health` đi qua tên miền frontend.
+- `VITE_API_URL` chỉ dùng khi chạy Vite dev. Với hai origin khác nhau khi phát triển, thêm origin của frontend vào `CORS_ALLOWED_ORIGINS` ở backend. Docker/Nginx tiếp tục dùng proxy cùng origin.
+- Vercel đọc schema hiện có. Chỉ khởi tạo schema hoặc tài khoản đầu tiên từ môi trường quản trị có quyền truy cập trực tiếp; xem `backend/setup-admin.js`. Kiểm tra đăng nhập và thao tác ghi trên PostgreSQL cô lập trước khi phát hành.
+- Express giới hạn JSON ở 3 MB trên Vercel. Vercel còn giới hạn cả request lẫn response; theo dõi kích thước danh sách dự án/tranh vì chúng chứa ảnh Base64. Nội dung ảnh hiện có tiếp tục nằm trên Neon.
+- Render `portfolio` là backend Express độc lập có thể chạy cùng mã nguồn. Xác nhận người dùng, dữ liệu và tích hợp còn phụ thuộc service này trước khi cân nhắc dừng. Render Free có thời gian khởi động lại sau khi idle và hạn mức dùng chung theo workspace.
