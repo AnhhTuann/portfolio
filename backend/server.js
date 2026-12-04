@@ -28,6 +28,12 @@ app.use(cors({
 // Vercel caps function payloads. Keep the existing limit on standalone hosts.
 app.use(express.json({ limit: process.env.VERCEL === '1' ? '3mb' : '50mb' }));
 
+// Admin mutations must be visible immediately on the public site and admin reads must stay private.
+app.use('/api', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/data', dataRoutes);

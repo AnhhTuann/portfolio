@@ -18,6 +18,8 @@ export default function Admin() {
     description: '',
     role: []
   });
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  const [profileError, setProfileError] = useState('');
   const [roleInput, setRoleInput] = useState('');
   const [status, setStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -32,10 +34,15 @@ export default function Admin() {
 
   useEffect(() => {
     const fetchProfile = async () => {
-      const data = await getProfile();
-      if (data) {
-        setProfile(data);
-        setRoleInput(data.role.join(', '));
+      try {
+        const data = await getProfile(true);
+        if (data) {
+          setProfile(data);
+          setRoleInput(data.role?.join(', ') ?? '');
+          setProfileLoaded(true);
+        }
+      } catch (error) {
+        setProfileError((error as Error).message);
       }
     };
     fetchProfile();
@@ -43,6 +50,8 @@ export default function Admin() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!profileLoaded || status === 'saving' || uploadingImage || imageToCrop) return;
+    setProfileError('');
     setStatus('saving');
     
     const updatedProfile = {
@@ -55,16 +64,19 @@ export default function Admin() {
     if (result.success) {
       setStatus('success');
       setTimeout(() => setStatus('idle'), 3000);
-    } else {
+    } else if (result.success === false) {
+      setProfileError(result.error);
       setStatus('error');
-      setTimeout(() => setStatus('idle'), 3000);
     }
   };
 
   const getCroppedImageBase64 = async (imageSrc: string, pixelCrop: any): Promise<string> => {
     const image = new Image();
-    image.src = imageSrc;
-    await new Promise((resolve) => (image.onload = resolve));
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('Không thể đọc ảnh đã chọn.'));
+      image.src = imageSrc;
+    });
 
     const canvas = document.createElement('canvas');
     canvas.width = 800; // Xuất ảnh 800x800 sắc nét
@@ -92,7 +104,11 @@ export default function Admin() {
   const onFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setProfileError('');
+      setCroppedAreaPixels(null);
+      e.target.value = '';
       const reader = new FileReader();
+      reader.onerror = () => setProfileError('Không thể đọc ảnh đã chọn.');
       reader.onload = () => {
         setImageToCrop(reader.result as string);
         setZoom(1);
@@ -107,7 +123,7 @@ export default function Admin() {
     setUploadingImage(true);
     try {
       const base64Avatar = await getCroppedImageBase64(imageToCrop, croppedAreaPixels);
-      setProfile({ ...profile, avatarUrl: base64Avatar });
+      setProfile(current => ({ ...current, avatarUrl: base64Avatar }));
       setImageToCrop(null); // Tắt bảng cắt
     } catch (err: any) {
       alert("Lỗi xử lý nén ảnh: " + err.message);
@@ -246,10 +262,11 @@ export default function Admin() {
              />
           </div>
 
+          {profileError && <p role="alert" className="text-sm text-red-500">{profileError}</p>}
           <div className="border-t border-subtle pt-5">
             <button 
               type="submit" 
-              disabled={status === 'saving'}
+              disabled={!profileLoaded || status === 'saving' || uploadingImage || Boolean(imageToCrop)}
               className="flex w-full items-center justify-center gap-3 rounded-xl bg-accent px-8 py-4 font-semibold text-background shadow-[0_10px_24px_var(--accent-soft)] transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_28px_var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {status === 'saving' ? (

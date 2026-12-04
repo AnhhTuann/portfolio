@@ -18,13 +18,22 @@ const image = (value) => webLink(value) || (text(value) && (
 
 const validate = (checks, required = []) => (req, res, next) => {
   const body = req.body;
-  if (!body || typeof body !== 'object' || Array.isArray(body) ||
-      required.some(key => !Object.hasOwn(body, key)) ||
-      Object.entries(checks).some(([key, check]) => Object.hasOwn(body, key) && !check(body[key]))) {
-    return badRequest(res);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return badRequest(res);
+
+  const invalidFields = Object.entries(checks)
+    .filter(([key, check]) => Object.hasOwn(body, key) ? !check(body[key]) : required.includes(key))
+    .map(([key]) => key);
+  if (invalidFields.length) {
+    return res.status(400).json({
+      success: false,
+      message: `Trường thiếu hoặc không hợp lệ: ${invalidFields.join(', ')}.`
+    });
   }
   next();
 };
+
+const missingRecord = (res) =>
+  res.status(404).json({ success: false, message: 'Bản ghi không còn tồn tại.' });
 
 const projectFields = {
   name: nonEmpty, painPoint: text, techStack: strings,
@@ -87,7 +96,7 @@ router.post('/projects', authMiddleware, validate(projectFields, ['name']), asyn
 router.put('/projects/:id', authMiddleware, validate(projectFields), async (req, res, next) => {
   try {
     const { name, painPoint, techStack, imageUrl, liveLink, sourceCode } = req.body;
-    await pool.query(
+    const { rowCount } = await pool.query(
       `UPDATE projects SET
         name = COALESCE($2, name),
         pain_point = COALESCE($3, pain_point),
@@ -98,6 +107,7 @@ router.put('/projects/:id', authMiddleware, validate(projectFields), async (req,
        WHERE id = $1`,
       [req.params.id, name, painPoint, techStack !== undefined ? JSON.stringify(techStack) : null, imageUrl, liveLink, sourceCode]
     );
+    if (!rowCount) return missingRecord(res);
     res.json({ success: true });
   } catch (err) {
     next(err);
@@ -106,7 +116,8 @@ router.put('/projects/:id', authMiddleware, validate(projectFields), async (req,
 
 router.delete('/projects/:id', authMiddleware, async (req, res, next) => {
   try {
-    await pool.query('DELETE FROM projects WHERE id = $1', [req.params.id]);
+    const { rowCount } = await pool.query('DELETE FROM projects WHERE id = $1', [req.params.id]);
+    if (!rowCount) return missingRecord(res);
     res.json({ success: true });
   } catch (err) {
     next(err);
@@ -149,7 +160,7 @@ router.post('/artworks', authMiddleware, validate(artworkFields, ['title', 'imag
 router.put('/artworks/:id', authMiddleware, validate(artworkFields), async (req, res, next) => {
   try {
     const { title, imageUrl, description } = req.body;
-    await pool.query(
+    const { rowCount } = await pool.query(
       `UPDATE artworks SET
         title = COALESCE($2, title),
         image_url = COALESCE($3, image_url),
@@ -157,6 +168,7 @@ router.put('/artworks/:id', authMiddleware, validate(artworkFields), async (req,
        WHERE id = $1`,
       [req.params.id, title, imageUrl, description]
     );
+    if (!rowCount) return missingRecord(res);
     res.json({ success: true });
   } catch (err) {
     next(err);
@@ -165,7 +177,8 @@ router.put('/artworks/:id', authMiddleware, validate(artworkFields), async (req,
 
 router.delete('/artworks/:id', authMiddleware, async (req, res, next) => {
   try {
-    await pool.query('DELETE FROM artworks WHERE id = $1', [req.params.id]);
+    const { rowCount } = await pool.query('DELETE FROM artworks WHERE id = $1', [req.params.id]);
+    if (!rowCount) return missingRecord(res);
     res.json({ success: true });
   } catch (err) {
     next(err);
@@ -201,7 +214,8 @@ router.post('/messages', validate({
 
 router.put('/messages/:id', authMiddleware, validate({ read: value => typeof value === 'boolean' }, ['read']), async (req, res, next) => {
   try {
-    await pool.query('UPDATE messages SET read = $2 WHERE id = $1', [req.params.id, req.body.read]);
+    const { rowCount } = await pool.query('UPDATE messages SET read = $2 WHERE id = $1', [req.params.id, req.body.read]);
+    if (!rowCount) return missingRecord(res);
     res.json({ success: true });
   } catch (err) {
     next(err);
@@ -210,7 +224,8 @@ router.put('/messages/:id', authMiddleware, validate({ read: value => typeof val
 
 router.delete('/messages/:id', authMiddleware, async (req, res, next) => {
   try {
-    await pool.query('DELETE FROM messages WHERE id = $1', [req.params.id]);
+    const { rowCount } = await pool.query('DELETE FROM messages WHERE id = $1', [req.params.id]);
+    if (!rowCount) return missingRecord(res);
     res.json({ success: true });
   } catch (err) {
     next(err);

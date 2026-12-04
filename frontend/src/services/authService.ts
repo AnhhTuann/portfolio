@@ -11,14 +11,16 @@ export const signInWithEmail = async (username: string, password: string) => {
       body: JSON.stringify({ username, password })
     });
     
-    const data = await res.json();
-    if (data.success) {
-      localStorage.setItem('token', data.token);
-      return { success: true };
-    } else {
-      return { success: false, error: data.message };
+    const data = await res.json().catch(() => null);
+    if (!res.ok || data?.success !== true || typeof data.token !== 'string' || !data.token) {
+      return {
+        success: false,
+        error: typeof data?.message === 'string' ? data.message : 'Máy chủ không xác nhận đăng nhập.'
+      };
     }
-  } catch (error: any) {
+    localStorage.setItem('token', data.token);
+    return { success: true };
+  } catch {
     return { success: false, error: 'Không thể kết nối đến máy chủ.' };
   }
 };

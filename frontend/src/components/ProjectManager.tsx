@@ -5,6 +5,8 @@ import { getProjects, addProject, updateProjectData, deleteProjectData, Project 
 
 export default function ProjectManager() {
   const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentProject, setCurrentProject] = useState<Partial<Project>>({});
@@ -15,9 +17,14 @@ export default function ProjectManager() {
 
   const fetchProjects = async () => {
     setLoading(true);
-    const data = await getProjects();
-    setProjects(data);
-    setLoading(false);
+    setError('');
+    try {
+      setProjects(await getProjects(true));
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -27,18 +34,24 @@ export default function ProjectManager() {
   const openAddModal = () => {
     setCurrentProject({ name: '', painPoint: '', imageUrl: '', liveLink: '', sourceCode: '' });
     setTechStackInput('');
+    setFormError('');
     setIsModalOpen(true);
   };
 
   const openEditModal = (p: Project) => {
     setCurrentProject(p);
     setTechStackInput(p.techStack ? p.techStack.join(', ') : '');
+    setFormError('');
     setIsModalOpen(true);
   };
 
   const handleDelete = async (id: string) => {
     if (window.confirm("Bạn có chắc chắn muốn xóa dự án này?")) {
-      await deleteProjectData(id);
+      const result = await deleteProjectData(id);
+      if (result.success === false) {
+        setError(result.error);
+        return;
+      }
       fetchProjects();
     }
   };
@@ -94,14 +107,15 @@ export default function ProjectManager() {
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || uploadingImage || saving) return;
 
+    setFormError('');
     setUploadingImage(true);
     try {
       const base64String = await handleImageBase64(file);
-      setCurrentProject({ ...currentProject, imageUrl: base64String });
-    } catch (err: any) {
-      alert("Lỗi xử lý ảnh: " + err.message);
+      setCurrentProject(current => ({ ...current, imageUrl: base64String }));
+    } catch {
+      setFormError('Không thể xử lý ảnh đã chọn.');
     }
     setUploadingImage(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -109,6 +123,8 @@ export default function ProjectManager() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || uploadingImage) return;
+    setFormError('');
     setSaving(true);
     
     const projectData = {
@@ -116,13 +132,15 @@ export default function ProjectManager() {
       techStack: techStackInput.split(',').map(t => t.trim()).filter(t => t !== '')
     };
 
-    if (currentProject.id) {
-      await updateProjectData(currentProject.id, projectData);
-    } else {
-      await addProject(projectData as Omit<Project, 'id'>);
-    }
-    
+    const result = currentProject.id
+      ? await updateProjectData(currentProject.id, projectData)
+      : await addProject(projectData as Omit<Project, 'id'>);
+
     setSaving(false);
+    if (result.success === false) {
+      setFormError(result.error);
+      return;
+    }
     setIsModalOpen(false);
     fetchProjects();
   };
@@ -142,6 +160,7 @@ export default function ProjectManager() {
         </button>
       </div>
 
+      {error && <p role="alert" className="mb-4 text-sm text-red-500">{error}</p>}
       {loading ? (
         <div className="text-[#3B82F6] font-mono text-xs animate-pulse text-center py-6">ĐANG TẢI DỮ LIỆU...</div>
       ) : (
@@ -194,6 +213,7 @@ export default function ProjectManager() {
                 {currentProject.id ? 'SỬA THÔNG TIN DỰ ÁN' : 'KHỞI TẠO DỰ ÁN MỚI'}
               </h3>
               <button 
+                disabled={saving || uploadingImage}
                 onClick={() => setIsModalOpen(false)} 
                 className="text-muted hover:text-primary transition-colors p-1"
               >
@@ -263,7 +283,7 @@ export default function ProjectManager() {
                     <button 
                       type="button" 
                       onClick={() => fileInputRef.current?.click()}
-                      disabled={uploadingImage}
+                      disabled={uploadingImage || saving}
                       className="text-[10px] px-3 py-1 bg-accent/10 text-accent hover:bg-accent/20 border border-accent/20 rounded transition-colors flex items-center gap-1"
                     >
                       {uploadingImage ? 'ĐANG XỬ LÝ...' : <><Upload className="w-3 h-3"/> TẢI ẢNH (TỰ ĐỘNG CẮT 16:10)</>}
@@ -293,6 +313,7 @@ export default function ProjectManager() {
 
               {/* Submit */}
               <div className="pt-6 pb-2 border-t border-subtle-hover">
+                {formError && <p role="alert" className="text-sm text-red-500">{formError}</p>}
                 <button 
                   type="submit" disabled={saving || uploadingImage}
                   className="w-full py-4 bg-accent text-white dark:text-black font-semibold rounded-xl font-mono text-xs tracking-widest hover:opacity-90 transition-all flex items-center justify-center gap-2 hover:shadow-[0_0_20px_var(--accent-soft)] active:scale-[0.98] disabled:opacity-50"

@@ -5,13 +5,19 @@ import { getMessages, deleteMessageData, updateMessageStatus, MessageData } from
 
 export default function MessageManager() {
   const [messages, setMessages] = useState<MessageData[]>([]);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
   const fetchMessages = async () => {
     setLoading(true);
-    const data = await getMessages();
-    setMessages(data);
-    setLoading(false);
+    setError('');
+    try {
+      setMessages(await getMessages());
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -20,13 +26,21 @@ export default function MessageManager() {
 
   const handleDelete = async (id: string) => {
     if (window.confirm("Xóa tin nhắn này vĩnh viễn?")) {
-      await deleteMessageData(id);
+      const result = await deleteMessageData(id);
+      if (result.success === false) {
+        setError(result.error);
+        return;
+      }
       fetchMessages();
     }
   };
 
   const handleToggleRead = async (id: string, currentStatus: boolean) => {
-    await updateMessageStatus(id, !currentStatus);
+    const result = await updateMessageStatus(id, !currentStatus);
+    if (result.success === false) {
+      setError(result.error);
+      return;
+    }
     fetchMessages();
   };
 
@@ -50,6 +64,7 @@ export default function MessageManager() {
         </div>
       </div>
 
+      {error && <p role="alert" className="mb-4 text-sm text-red-500">{error}</p>}
       {loading ? (
         <div className="text-blue-400 font-mono text-xs animate-pulse text-center py-6">ĐANG ĐỒNG BỘ TÍN HIỆU...</div>
       ) : (

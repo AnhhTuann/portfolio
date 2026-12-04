@@ -49,201 +49,95 @@ export interface MessageData {
   read?: boolean;
 }
 
-// --- CÁC HÀM TƯƠNG TÁC VỚI CUSTOM BACKEND ---
+type MutationResult = { success: true } | { success: false; error: string };
 
-export const getArtworks = async (): Promise<Artwork[]> => {
+const MAX_BODY_BYTES = 3 * 1024 * 1024;
+const payloadError = 'Dữ liệu vượt giới hạn 3 MiB. Hãy giảm dung lượng ảnh hoặc dùng URL ảnh.';
+
+async function request(path: string, options?: RequestInit) {
+  let res: Response;
   try {
-    const res = await fetch(`${API_URL}/artworks`);
-    const data = await res.json();
+    res = await fetch(`${API_URL}${path}`, { cache: 'no-store', ...options });
+  } catch {
+    throw new Error('Không thể kết nối đến máy chủ.');
+  }
+
+  if (res.status === 401) {
+    throw new Error('Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.');
+  }
+  if (res.status === 413) throw new Error(payloadError);
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(typeof data?.message === 'string' ? data.message : `API trả lỗi HTTP ${res.status}.`);
+  }
+  if (!data || typeof data !== 'object') throw new Error('API trả phản hồi không hợp lệ.');
+  return data;
+}
+
+async function mutate(
+  path: string,
+  method: 'POST' | 'PUT' | 'DELETE',
+  data?: object,
+  authenticated = true
+): Promise<MutationResult> {
+  try {
+    const body = data === undefined ? undefined : JSON.stringify(data);
+    if (body && new TextEncoder().encode(body).byteLength > MAX_BODY_BYTES) {
+      throw new Error(payloadError);
+    }
+    const result = await request(path, {
+      method,
+      headers: authenticated ? getAuthHeaders() : { 'Content-Type': 'application/json' },
+      body
+    });
+    if (result.success !== true) {
+      throw new Error(typeof result.message === 'string' ? result.message : 'API chưa xác nhận thao tác thành công.');
+    }
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : 'Thao tác thất bại.' };
+  }
+}
+
+async function getList<T>(path: string, strict = false, options?: RequestInit): Promise<T[]> {
+  try {
+    const data = await request(path, options);
+    if (!Array.isArray(data)) throw new Error('API trả danh sách không hợp lệ.');
     return data.map(mapId);
   } catch (error) {
-    console.error("Lỗi khi tải Artworks:", error);
+    if (strict) throw error;
+    console.error(error);
     return [];
   }
-};
+}
 
-export const getArtworkById = async (id: string): Promise<Artwork | null> => {
+async function getItem<T>(path: string, strict = false): Promise<T | null> {
   try {
-    const res = await fetch(`${API_URL}/artworks/${id}`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data ? mapId(data) : null;
+    const data = await request(path);
+    if (Array.isArray(data) || data.success === false) throw new Error('API trả dữ liệu không hợp lệ.');
+    return mapId(data);
   } catch (error) {
-    console.error(`Lỗi khi tải Artwork ${id}:`, error);
+    if (strict) throw error;
     return null;
   }
-};
+}
 
-export const addArtwork = async (data: Omit<Artwork, 'id'>) => {
-  try {
-    const res = await fetch(`${API_URL}/artworks`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(data)
-    });
-    return await res.json();
-  } catch (error) {
-    return { success: false, error };
-  }
-};
+export const getProjects = (strict = false) => getList<Project>('/projects', strict);
+export const getProjectById = (id: string) => getItem<Project>(`/projects/${id}`);
+export const addProject = (data: Omit<Project, 'id'>) => mutate('/projects', 'POST', data);
+export const updateProjectData = (id: string, data: Partial<Project>) => mutate(`/projects/${id}`, 'PUT', data);
+export const deleteProjectData = (id: string) => mutate(`/projects/${id}`, 'DELETE');
 
-export const updateArtworkData = async (id: string, data: Partial<Artwork>) => {
-  try {
-    const res = await fetch(`${API_URL}/artworks/${id}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(data)
-    });
-    return await res.json();
-  } catch (error) {
-    return { success: false, error };
-  }
-};
+export const getArtworks = (strict = false) => getList<Artwork>('/artworks', strict);
+export const getArtworkById = (id: string) => getItem<Artwork>(`/artworks/${id}`);
+export const addArtwork = (data: Omit<Artwork, 'id'>) => mutate('/artworks', 'POST', data);
+export const updateArtworkData = (id: string, data: Partial<Artwork>) => mutate(`/artworks/${id}`, 'PUT', data);
+export const deleteArtworkData = (id: string) => mutate(`/artworks/${id}`, 'DELETE');
 
-export const deleteArtworkData = async (id: string) => {
-  try {
-    const res = await fetch(`${API_URL}/artworks/${id}`, {
-      method: 'DELETE',
-      headers: getAuthHeaders()
-    });
-    return await res.json();
-  } catch (error) {
-    return { success: false, error };
-  }
-};
+export const getMessages = () => getList<MessageData>('/messages', true, { headers: getAuthHeaders() });
+export const saveContactMessage = (data: MessageData) => mutate('/messages', 'POST', data, false);
+export const updateMessageStatus = (id: string, read: boolean) => mutate(`/messages/${id}`, 'PUT', { read });
+export const deleteMessageData = (id: string) => mutate(`/messages/${id}`, 'DELETE');
 
-export const getProjects = async (): Promise<Project[]> => {
-  try {
-    const res = await fetch(`${API_URL}/projects`);
-    const data = await res.json();
-    return data.map(mapId);
-  } catch (error) {
-    console.error("Lỗi khi tải Projects:", error);
-    return [];
-  }
-};
-
-export const getProjectById = async (id: string): Promise<Project | null> => {
-  try {
-    const res = await fetch(`${API_URL}/projects/${id}`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data ? mapId(data) : null;
-  } catch (error) {
-    console.error(`Lỗi khi tải Project ${id}:`, error);
-    return null;
-  }
-};
-
-export const addProject = async (data: Omit<Project, 'id'>) => {
-  try {
-    const res = await fetch(`${API_URL}/projects`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(data)
-    });
-    return await res.json();
-  } catch (error) {
-    return { success: false, error };
-  }
-};
-
-export const updateProjectData = async (id: string, data: Partial<Project>) => {
-  try {
-    const res = await fetch(`${API_URL}/projects/${id}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(data)
-    });
-    return await res.json();
-  } catch (error) {
-    return { success: false, error };
-  }
-};
-
-export const deleteProjectData = async (id: string) => {
-  try {
-    const res = await fetch(`${API_URL}/projects/${id}`, {
-      method: 'DELETE',
-      headers: getAuthHeaders()
-    });
-    return await res.json();
-  } catch (error) {
-    return { success: false, error };
-  }
-};
-
-export const saveContactMessage = async (data: MessageData) => {
-  try {
-    const res = await fetch(`${API_URL}/messages`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data)
-    });
-    return await res.json();
-  } catch (error) {
-    return { success: false, error };
-  }
-};
-
-export const getMessages = async (): Promise<MessageData[]> => {
-  try {
-    const res = await fetch(`${API_URL}/messages`, {
-      headers: getAuthHeaders()
-    });
-    const data = await res.json();
-    return data.map(mapId);
-  } catch (error) {
-    console.error("Lỗi khi tải Tin nhắn:", error);
-    return [];
-  }
-};
-
-export const deleteMessageData = async (id: string) => {
-  try {
-    const res = await fetch(`${API_URL}/messages/${id}`, {
-      method: 'DELETE',
-      headers: getAuthHeaders()
-    });
-    return await res.json();
-  } catch (error) {
-    return { success: false, error };
-  }
-};
-
-export const updateMessageStatus = async (id: string, read: boolean) => {
-  try {
-    const res = await fetch(`${API_URL}/messages/${id}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ read })
-    });
-    return await res.json();
-  } catch (error) {
-    return { success: false, error };
-  }
-};
-
-export const getProfile = async (): Promise<Profile | null> => {
-  try {
-    const res = await fetch(`${API_URL}/profile`);
-    const data = await res.json();
-    return data || null;
-  } catch (error) {
-    console.error("Lỗi khi tải Profile:", error);
-    return null;
-  }
-};
-
-export const updateProfile = async (data: Profile) => {
-  try {
-    const res = await fetch(`${API_URL}/profile`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(data)
-    });
-    return await res.json();
-  } catch (error) {
-    return { success: false, error };
-  }
-};
+export const getProfile = (strict = false) => getItem<Profile>('/profile', strict);
+export const updateProfile = (data: Profile) => mutate('/profile', 'PUT', data);

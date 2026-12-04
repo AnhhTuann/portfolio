@@ -5,6 +5,8 @@ import { getArtworks, addArtwork, updateArtworkData, deleteArtworkData, Artwork 
 
 export default function ArtworkManager() {
   const [artworks, setArtworks] = useState<Artwork[]>([]);
+  const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentArtwork, setCurrentArtwork] = useState<Partial<Artwork>>({});
@@ -14,9 +16,14 @@ export default function ArtworkManager() {
 
   const fetchArtworks = async () => {
     setLoading(true);
-    const data = await getArtworks();
-    setArtworks(data);
-    setLoading(false);
+    setError('');
+    try {
+      setArtworks(await getArtworks(true));
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -25,17 +32,23 @@ export default function ArtworkManager() {
 
   const openAddModal = () => {
     setCurrentArtwork({ title: '', description: '', imageUrl: '' });
+    setFormError('');
     setIsModalOpen(true);
   };
 
   const openEditModal = (a: Artwork) => {
     setCurrentArtwork(a);
+    setFormError('');
     setIsModalOpen(true);
   };
 
   const handleDelete = async (id: string) => {
     if (window.confirm("Bức tranh này sẽ bị thiêu rụi vĩnh viễn bỏi lửa điện tử. Bạn chắc chứ?")) {
-      await deleteArtworkData(id);
+      const result = await deleteArtworkData(id);
+      if (result.success === false) {
+        setError(result.error);
+        return;
+      }
       fetchArtworks();
     }
   };
@@ -86,14 +99,15 @@ export default function ArtworkManager() {
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || uploadingImage || saving) return;
 
+    setFormError('');
     setUploadingImage(true);
     try {
       const base64String = await handleImageBase64(file);
-      setCurrentArtwork({ ...currentArtwork, imageUrl: base64String });
-    } catch (err: any) {
-      alert("Lỗi xử lý ảnh: " + err.message);
+      setCurrentArtwork(current => ({ ...current, imageUrl: base64String }));
+    } catch {
+      setFormError('Không thể xử lý ảnh đã chọn.');
     }
     setUploadingImage(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -101,17 +115,21 @@ export default function ArtworkManager() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || uploadingImage) return;
+    setFormError('');
     setSaving(true);
     
     const artworkData = { ...currentArtwork };
 
-    if (currentArtwork.id) {
-      await updateArtworkData(currentArtwork.id, artworkData);
-    } else {
-      await addArtwork(artworkData as Omit<Artwork, 'id'>);
-    }
-    
+    const result = currentArtwork.id
+      ? await updateArtworkData(currentArtwork.id, artworkData)
+      : await addArtwork(artworkData as Omit<Artwork, 'id'>);
+
     setSaving(false);
+    if (result.success === false) {
+      setFormError(result.error);
+      return;
+    }
     setIsModalOpen(false);
     fetchArtworks();
   };
@@ -131,6 +149,7 @@ export default function ArtworkManager() {
         </button>
       </div>
 
+      {error && <p role="alert" className="mb-4 text-sm text-red-500">{error}</p>}
       {loading ? (
         <div className="text-violet-400 font-mono text-xs animate-pulse text-center py-6">ĐANG TẢI TRANH...</div>
       ) : artworks.length === 0 ? (
@@ -184,6 +203,7 @@ export default function ArtworkManager() {
                 {currentArtwork.id ? 'HIỆU CHỈNH TÁC PHẨM' : 'TRƯNG BÀY TRANH MỚI'}
               </h3>
               <button 
+                disabled={saving || uploadingImage}
                 onClick={() => setIsModalOpen(false)} 
                 className="text-muted hover:text-primary transition-colors p-1"
               >
@@ -208,7 +228,7 @@ export default function ArtworkManager() {
                   <button 
                     type="button" 
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={uploadingImage}
+                    disabled={uploadingImage || saving}
                     className="text-[10px] px-3 py-1 bg-[#8B5CF6]/10 text-[#8B5CF6] hover:bg-[#8B5CF6]/20 border border-[#8B5CF6]/20 rounded transition-colors flex items-center gap-1"
                   >
                     {uploadingImage ? 'ĐANG ÉP KHUNG...' : <><Upload className="w-3 h-3"/> TREO TRANH</>}
@@ -245,6 +265,7 @@ export default function ArtworkManager() {
               </div>
 
               <div className="pt-8">
+                {formError && <p role="alert" className="text-sm text-red-500">{formError}</p>}
                 <button 
                   type="submit" disabled={saving || uploadingImage}
                   className="w-full py-4 bg-[#8B5CF6] text-primary font-semibold rounded-xl font-mono text-xs tracking-widest hover:bg-[#A78BFA] transition-all flex items-center justify-center gap-2 hover:shadow-[0_0_20px_rgba(139,92,246,0.3)] active:scale-[0.98] disabled:opacity-50"
